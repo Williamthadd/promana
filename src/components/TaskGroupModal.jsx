@@ -7,6 +7,8 @@ import {
   GripVertical,
   ListPlus,
   LoaderCircle,
+  Maximize2,
+  Minimize2,
   Plus,
   Tags,
   Trash2,
@@ -50,6 +52,7 @@ function TaskGroupModalForm({ taskGroup, onClose, onSubmit, isSaving }) {
   const [draggedTaskId, setDraggedTaskId] = useState(null)
   const [dragOverTaskId, setDragOverTaskId] = useState(null)
   const [focusTaskId, setFocusTaskId] = useState(null)
+  const [isExpanded, setIsExpanded] = useState(false)
   const isEditing = Boolean(taskGroup?.id)
 
   function updateTaskText(taskId, text) {
@@ -190,7 +193,11 @@ function TaskGroupModalForm({ taskGroup, onClose, onSubmit, isSaving }) {
       onClick={isSaving ? undefined : onClose}
     >
       <div
-        className="calendar-modal-panel relative flex max-h-[calc(100dvh-1.5rem)] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-white/40 dark:border-white/10 glass-panel-light dark:glass-panel-dark p-5 shadow-2xl sm:max-h-[calc(100dvh-3rem)] sm:p-7"
+        className={`calendar-modal-panel relative flex w-full flex-col overflow-hidden rounded-3xl border border-white/40 dark:border-white/10 glass-panel-light dark:glass-panel-dark p-5 shadow-2xl sm:p-7 ${
+          isExpanded
+            ? "h-[calc(100dvh-1.5rem)] max-h-[calc(100dvh-1.5rem)] max-w-[90rem] sm:h-[calc(100dvh-3rem)] sm:max-h-[calc(100dvh-3rem)]"
+            : "max-h-[calc(100dvh-1.5rem)] max-w-4xl sm:max-h-[calc(100dvh-3rem)]"
+        }`}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex shrink-0 items-start justify-between gap-4">
@@ -207,15 +214,39 @@ function TaskGroupModalForm({ taskGroup, onClose, onSubmit, isSaving }) {
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={isSaving}
-            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/40 text-slate-500 transition hover:bg-white/40 disabled:opacity-50 dark:border-white/10 dark:text-slate-300 dark:hover:bg-white/5 cursor-pointer"
-            aria-label="Close task group modal"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsExpanded((current) => !current)}
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/40 text-slate-500 transition hover:bg-white/40 dark:border-white/10 dark:text-slate-300 dark:hover:bg-white/5 cursor-pointer"
+              aria-label={
+                isExpanded
+                  ? "Collapse task group modal"
+                  : "Expand task group modal"
+              }
+              aria-pressed={isExpanded}
+              title={
+                isExpanded
+                  ? "Collapse task group modal"
+                  : "Open task group modal in full view"
+              }
+            >
+              {isExpanded ? (
+                <Minimize2 className="h-4 w-4" />
+              ) : (
+                <Maximize2 className="h-4 w-4" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isSaving}
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/40 text-slate-500 transition hover:bg-white/40 disabled:opacity-50 dark:border-white/10 dark:text-slate-300 dark:hover:bg-white/5 cursor-pointer"
+              aria-label="Close task group modal"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         <form
