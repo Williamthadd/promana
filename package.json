@@ -9,7 +9,7 @@
     "build": "vite build",
     "lint": "eslint .",
     "security:dependencies": "node scripts/check-dependency-denylist.mjs",
-    "test": "npm run security:dependencies && npm run test:optical-transfer && npm run test:pwa && npm run test:offline-mode && npm run test:ai-auth-offline && npm run test:notes-search && npm run test:workspace-display && npm run test:security && npm run test:firestore-rules && npm run test:auth-hardening && npm run test:note-encryption && npm run test:markdown-pdf",
+    "test": "npm run security:dependencies && npm run test:optical-transfer && npm run test:pwa && npm run test:offline-mode && npm run test:ai-auth-offline && npm run test:notes-search && npm run test:workspace-display && npm run test:security && npm run test:firestore-rules && npm run test:auth-hardening && npm run test:note-encryption && npm run test:markdown-pdf && npm run test:tools",
     "test:auth-hardening": "node --test --test-isolation=none tests/auth-hardening.test.js",
     "test:note-encryption": "node --test --test-isolation=none tests/note-encryption.test.js",
     "test:ai-auth-offline": "node --test --test-isolation=none tests/ai-auth-offline.test.js",
@@ -21,7 +21,8 @@
     "test:workspace-display": "node --test --test-isolation=none tests/workspace-display.test.js",
     "test:pwa": "node --test --test-isolation=none tests/pwa-app-shell.test.js",
     "preview": "vite preview",
-    "test:markdown-pdf": "node --test --test-isolation=none tests/markdown-pdf.test.js"
+    "test:markdown-pdf": "node --test --test-isolation=none tests/markdown-pdf.test.js",
+    "test:tools": "node --test --test-isolation=none tests/tools-workspace.test.js"
   },
   "dependencies": {
     "@google/genai": "^2.27.0",
@@ -36,7 +37,8 @@
     "qrcode.react": "4.2.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
-    "react-router-dom": "^7.13.1"
+    "react-router-dom": "^7.13.1",
+    "sql-formatter": "15.9.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

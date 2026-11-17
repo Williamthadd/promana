@@ -10,6 +10,7 @@ import {
   Rocket,
   Sparkles,
   StickyNote,
+  Wrench,
 } from 'lucide-react'
 import { normalizeLightBackgroundColor } from '../utils/lightBackground'
 
@@ -51,6 +52,13 @@ const WORKSPACE_DETAILS = {
     description: 'Plan targets, linked work, and reminders by date.',
     icon: CalendarDays,
     accent: '#3B9FD1',
+  },
+  tools: {
+    label: 'Tools',
+    buildingName: 'Tool Workshop',
+    description: 'Format JSON and SQL, compare JSON, and export JSON to XLSX/CSV.',
+    icon: Wrench,
+    accent: '#E8833A',
   },
   ai: {
     label: 'Ask AI',
@@ -1543,6 +1551,7 @@ export default function CityDashboard({
     notes: `${noteCount} note${noteCount === 1 ? '' : 's'}`,
     tasks: `${taskGroupCount} group${taskGroupCount === 1 ? '' : 's'}`,
     calendar: `${calendarCount} target${calendarCount === 1 ? '' : 's'}`,
+    tools: 'Runs locally',
     ai: 'AI online',
   }
   const selectedWorkspace =
@@ -1850,7 +1859,7 @@ export default function CityDashboard({
       </div>
 
       <nav
-        className="grid gap-2 border-t border-white/20 bg-white/75 p-3 backdrop-blur-xl dark:border-white/10 dark:bg-slate-950/75 sm:grid-cols-2 sm:p-4 lg:grid-cols-6"
+        className="grid gap-2 border-t border-white/20 bg-white/75 p-3 backdrop-blur-xl dark:border-white/10 dark:bg-slate-950/75 sm:grid-cols-2 sm:p-4 lg:grid-cols-7"
         aria-label="City workspace directory"
       >
         {Object.entries(WORKSPACE_DETAILS).map(([workspaceId, details]) => {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import {
   addDoc,
   collection,
@@ -18,6 +18,7 @@ import {
   SearchX,
   StickyNote,
   Sparkles,
+  Wrench,
   X,
 } from 'lucide-react'
 import AddLaunchpadModal from '../components/AddLaunchpadModal'
@@ -75,6 +76,7 @@ import useTaskGroups from '../hooks/useTaskGroups'
 import useToast from '../hooks/useToast'
 import useUserLimits from '../hooks/useUserLimits'
 import useWorkspaceDisplay from '../hooks/useWorkspaceDisplay'
+import { clearToolsMemory } from '../features/tools/toolsMemory'
 import {
   getTimeValue,
 } from '../utils/formatters'
@@ -150,8 +152,13 @@ const DASHBOARD_MODES = new Set([
   'notes',
   'tasks',
   'calendar',
+  'tools',
   'ai',
 ])
+
+// Loaded on first visit: the formatters (especially SQL) are sizeable and are
+// not needed for the rest of the dashboard.
+const ToolsWorkspace = lazy(() => import('../features/tools/ToolsWorkspace'))
 
 // Only these workspaces respond to the card/text size preference.
 const SIZE_CONTROLLED_MODES = new Set([
@@ -268,6 +275,7 @@ export default function DashboardPage() {
       // syncUserIdRef starts undefined; only sweep on a real change.
       if (syncUserIdRef.current !== undefined) {
         clearAllGoogleDriveAccessTokens()
+        clearToolsMemory()
       }
       resetFirestoreSyncStatus()
       syncUserIdRef.current = nextUserId
@@ -386,7 +394,7 @@ export default function DashboardPage() {
         }
       } else if (dashboardMode === 'tasks') {
         tasksSearchInputRef.current?.focus()
-      } else if (dashboardMode === 'calendar') {
+      } else if (dashboardMode === 'calendar' || dashboardMode === 'tools') {
         return
       } else {
         searchInputRef.current?.focus()
@@ -1847,6 +1855,36 @@ export default function DashboardPage() {
                 </p>
               ) : null}
             </>
+          ) : dashboardMode === 'tools' ? (
+            <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+              <div className="max-w-2xl">
+                <p className="text-xs font-bold uppercase tracking-[0.2em] text-blue-600 dark:text-blue-300">
+                  Tools workspace
+                </p>
+                <h1 className="mt-3 text-3xl font-black tracking-tight text-slate-900 dark:text-white">
+                  Format, compare, and convert data without it leaving your browser.
+                </h1>
+                <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-300 font-medium">
+                  JSON and SQL formatters, a JSON diff, a text clean-up kit, and JSON to
+                  XLSX/CSV export. Everything runs locally and nothing is saved.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 lg:min-w-[20rem]">
+                <div className="rounded-2xl bg-gradient-to-br from-blue-500/10 to-cyan-500/10 border border-blue-500/20 dark:from-blue-500/20 dark:to-cyan-500/5 px-4 py-3 shadow-sm">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-blue-700 dark:text-blue-200">
+                    Tools
+                  </p>
+                  <p className="mt-2 text-2xl font-black text-slate-900 dark:text-white">5</p>
+                </div>
+                <div className="rounded-2xl border border-white/50 dark:border-white/5 glass-panel-light dark:glass-panel-dark px-4 py-3 shadow-sm">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-slate-500 dark:text-slate-400">
+                    Stored in database
+                  </p>
+                  <p className="mt-2 text-2xl font-black text-slate-900 dark:text-white">Nothing</p>
+                </div>
+              </div>
+            </div>
           ) : (
             <>
               <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
@@ -1922,6 +1960,18 @@ export default function DashboardPage() {
             }
           >
             Calendar
+          </button>
+          <button
+            type="button"
+            onClick={() => setDashboardMode('tools')}
+            className={
+              dashboardMode === 'tools'
+                ? 'inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white transition-all shadow-md shadow-blue-500/15 cursor-pointer'
+                : 'inline-flex shrink-0 items-center gap-1.5 rounded-xl px-5 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-white/40 dark:text-slate-300 dark:hover:bg-white/5 cursor-pointer'
+            }
+          >
+            <Wrench className="h-4 w-4" />
+            Tools
           </button>
           <button
             type="button"
@@ -2439,6 +2489,16 @@ export default function DashboardPage() {
             onOpenProject={openCalendarLinkedProject}
             onOpenTaskGroup={openCalendarLinkedTaskGroup}
           />
+        ) : dashboardMode === 'tools' ? (
+          <Suspense
+            fallback={
+              <div className="flex justify-center py-16">
+                <LoaderCircle className="h-8 w-8 animate-spin text-blue-600 dark:text-blue-300" />
+              </div>
+            }
+          >
+            <ToolsWorkspace userId={user?.uid} addToast={addToast} />
+          </Suspense>
         ) : dashboardMode === 'ai' ? (
           <AiWorkspace
             userId={user?.uid}

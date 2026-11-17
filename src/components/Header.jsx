@@ -12,6 +12,7 @@ import BrandMark from './BrandMark'
 import DesignModeControl from './DesignModeControl'
 import UserAvatar from './UserAvatar'
 import WorkspaceDisplayControl from './WorkspaceDisplayControl'
+import { clearToolsMemory } from '../features/tools/toolsMemory'
 
 export default function Header({
   user,
@@ -57,6 +58,9 @@ export default function Header({
       // UID's, so a previous account's token cannot linger after logout or
       // account switching.
       clearAllGoogleDriveAccessTokens()
+      // Tool inputs are memory-only; wipe them so the next person on this
+      // tab never sees them.
+      clearToolsMemory()
       if (uid) {
         await clearCachedOfflineImages(uid).catch(() => {
           addToast?.(

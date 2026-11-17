@@ -1,0 +1,355 @@
+// Tools workspace: JSON engine, text formatter, SQL helpers, JSON -> CSV/XLSX,
+// and a static guard that the tools never persist or transmit user input.
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import fs from 'node:fs'
+import path from 'node:path'
+import zlib from 'node:zlib'
+import { Buffer } from 'node:buffer'
+import { fileURLToPath } from 'node:url'
+import {
+  JsonSyntaxError,
+  diffJson,
+  minifyJson,
+  numbersEqual,
+  parseJson,
+  parseJsonInput,
+  printJson,
+  printJsonLines,
+} from '../src/features/tools/jsonTools.js'
+import { formatText, convertCase, getTextStats } from '../src/features/tools/textTools.js'
+import { formatSqlWith, loadSqlFormatter, minifySql } from '../src/features/tools/sqlTools.js'
+import {
+  columnLetter,
+  createZip,
+  findRowSources,
+  jsonToTable,
+  sanitizeSheetName,
+  sanitizeXmlText,
+  tableToCsv,
+  tableToXlsx,
+} from '../src/features/tools/tabularExport.js'
+import { toSafeFileBaseName } from '../src/utils/downloadFile.js'
+
+const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+
+function parseError(source, options) {
+  try {
+    parseJson(source, options)
+  } catch (error) {
+    assert.ok(error instanceof JsonSyntaxError, `expected JsonSyntaxError, got ${error}`)
+    return error
+  }
+  assert.fail(`expected ${JSON.stringify(source)} to be rejected`)
+}
+
+/** Minimal ZIP reader for the generated XLSX (handles store + deflate). */
+function readZip(bytes) {
+  const buffer = Buffer.from(bytes)
+  const endOffset = buffer.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]))
+  const count = buffer.readUInt16LE(endOffset + 10)
+  let offset = buffer.readUInt32LE(endOffset + 16)
+  const files = new Map()
+
+  for (let index = 0; index < count; index += 1) {
+    assert.equal(buffer.readUInt32LE(offset), 0x02014b50)
+    const method = buffer.readUInt16LE(offset + 10)
+    const crc = buffer.readUInt32LE(offset + 16)
+    const compressedSize = buffer.readUInt32LE(offset + 20)
+    const nameLength = buffer.readUInt16LE(offset + 28)
+    const localOffset = buffer.readUInt32LE(offset + 42)
+    const name = buffer.toString('utf8', offset + 46, offset + 46 + nameLength)
+    const localNameLength = buffer.readUInt16LE(localOffset + 26)
+    const dataStart = localOffset + 30 + localNameLength
+    const payload = buffer.subarray(dataStart, dataStart + compressedSize)
+    const data = method === 8 ? zlib.inflateRawSync(payload) : payload
+    assert.equal(zlib.crc32(data), crc, `crc mismatch for ${name}`)
+    files.set(name, data.toString('utf8'))
+    offset += 46 + nameLength
+  }
+
+  return files
+}
+
+// ---------- JSON engine ----------
+
+test('large integers and number text survive formatting untouched', () => {
+  const source = '{"id":1234567890123456789,"price":2.50,"exp":1E+3,"neg":-0.0}'
+  const { ast } = parseJson(source)
+  assert.equal(minifyJson(ast), source)
+  assert.match(printJson(ast, { indent: 2 }), /"id": 1234567890123456789/)
+})
+
+test('pretty printing matches JSON.stringify for ordinary documents', () => {
+  const value = {
+    name: 'ProMana',
+    nested: { list: [1, 'two', true, null, { deep: [] }], empty: {} },
+    unicode: 'café ✓ \u0007',
+    escaped: 'quote " backslash \\ newline \n',
+  }
+  const source = JSON.stringify(value)
+  const { ast } = parseJson(source)
+  assert.equal(printJson(ast, { indent: 2 }), JSON.stringify(value, null, 2))
+  assert.equal(printJson(ast, { indent: 4 }), JSON.stringify(value, null, 4))
+  assert.equal(printJson(ast, { indent: 'tab' }), JSON.stringify(value, null, '\t'))
+  assert.equal(minifyJson(ast), source)
+  assert.deepEqual(JSON.parse(printJson(ast, { indent: 2, sortKeys: true })), value)
+})
+
+test('sort keys orders every object level', () => {
+  const { ast } = parseJson('{"b":1,"a":{"d":1,"c":2}}')
+  assert.equal(minifyJson(ast, { sortKeys: true }), '{"a":{"c":2,"d":1},"b":1}')
+})
+
+test('syntax errors report a precise line and column with a helpful reason', () => {
+  const cases = [
+    ['{\n  "a": 1,\n}', 'Trailing commas', 2, 9],
+    ['{"a" 1}', "Expected ':'", 1, 6],
+    ["{'a': 1}", 'double quotes', 1, 2],
+    ['[1, 2', "Expected ',' or ']'", 1, 6],
+    ['{"a": 01}', 'leading zeros', 1, 7],
+    ['{"a": "x\ny"}', 'Line break inside a string', 1, 9],
+    ['{"a": 1} {"b": 2}', 'Unexpected content after', 1, 10],
+    ['// note\n{}', 'Comments are not allowed', 1, 1],
+    ['{"a": NaN}', "'NaN' is not valid JSON", 1, 7],
+    ['{"a": undefined}', "'undefined' is not valid JSON", 1, 7],
+    ['{"a": "\\x"}', 'Invalid escape', 1, 8],
+    ['', 'Input is empty', 1, 1],
+  ]
+
+  for (const [source, reason, line, column] of cases) {
+    const error = parseError(source)
+    assert.ok(error.reason.includes(reason), `${JSON.stringify(source)}: ${error.reason}`)
+    assert.deepEqual([error.line, error.column], [line, column], JSON.stringify(source))
+  }
+})
+
+test('lenient mode accepts comments and trailing commas and outputs strict JSON', () => {
+  const source = '// config\n{\n  "a": 1, /* inline */\n  "b": [1, 2,],\n}\n'
+  const { ast } = parseJson(source, { lenient: true })
+  assert.equal(minifyJson(ast), '{"a":1,"b":[1,2]}')
+})
+
+test('duplicate keys produce a warning, BOM and deep nesting are handled', () => {
+  const { warnings } = parseJson('{"a":1,"a":2}')
+  assert.equal(warnings.length, 1)
+  assert.equal(warnings[0].line, 1)
+  assert.equal(minifyJson(parseJson('\uFEFF{"a":1}').ast), '{"a":1}')
+  assert.match(parseError('['.repeat(3000) + ']'.repeat(3000)).reason, /Nesting is deeper/)
+  assert.equal(parseJsonInput('   ').status, 'empty')
+  assert.equal(parseJsonInput('{').status, 'error')
+})
+
+test('printed lines carry JSON paths for highlighting', () => {
+  const { ast } = parseJson('{"a":{"b":[10,20]},"weird key":1}')
+  const lines = printJsonLines(ast, { indent: 2 })
+  assert.deepEqual(
+    lines.map((line) => line.path),
+    ['$', '$.a', '$.a.b', '$.a.b[0]', '$.a.b[1]', '$.a.b', '$.a', '$["weird key"]', '$'],
+  )
+})
+
+// ---------- JSON compare ----------
+
+test('diff ignores key order and number formatting but catches real changes', () => {
+  const left = parseJson('{"a":1,"b":[1,2,3],"c":{"d":"x"},"big":12345678901234567890,"same":1e2}').ast
+  const right = parseJson('{"same":100,"big":12345678901234567891,"c":{"e":2,"d":"y"},"b":[1,5],"a":1.0,"z":null}').ast
+  const { differences, truncated } = diffJson(left, right)
+  assert.equal(truncated, false)
+  assert.deepEqual(
+    differences.map((difference) => `${difference.kind} ${difference.path}`),
+    ['changed $.b[1]', 'removed $.b[2]', 'changed $.c.d', 'added $.c.e', 'changed $.big', 'added $.z'],
+  )
+
+  const typeChange = diffJson(parseJson('{"a":"1"}').ast, parseJson('{"a":1}').ast).differences[0]
+  assert.equal(typeChange.typeChanged, true)
+  assert.equal(diffJson(parseJson('[1,{"x":[]}]').ast, parseJson('[1.0,{"x":[]}]').ast).differences.length, 0)
+})
+
+test('number equality keeps big integer precision', () => {
+  assert.equal(numbersEqual('1', '1.0'), true)
+  assert.equal(numbersEqual('9007199254740993', '9007199254740992'), false)
+  assert.equal(numbersEqual('100', '1e2'), true)
+})
+
+// ---------- text formatter ----------
+
+test('text presets build SQL IN lists and JSON arrays with correct escaping', () => {
+  const input = "  b\n\na\nb\nO'Brien\n"
+  assert.equal(
+    formatText(input, {
+      removeEmptyLines: true,
+      removeDuplicates: true,
+      sort: 'asc',
+      quote: 'single',
+      join: 'comma-space',
+      wrapBefore: '(',
+      wrapAfter: ')',
+    }),
+    "('a', 'b', 'O''Brien')",
+  )
+  assert.equal(
+    formatText('say "hi"\npath\\to', { quote: 'double', join: 'comma-space', wrapBefore: '[', wrapAfter: ']' }),
+    '["say \\"hi\\"", "path\\\\to"]',
+  )
+  assert.deepEqual(JSON.parse(formatText('x\n"y"', { quote: 'double', join: 'comma', wrapBefore: '[', wrapAfter: ']' })), ['x', '"y"'])
+})
+
+test('text clean-up, sorting and case conversion', () => {
+  assert.equal(formatText('  a   b  \n\n\n\nc', { collapseSpaces: true }), 'a b\n\nc')
+  assert.equal(formatText('item10\nitem2\nitem1', { sort: 'natural' }), 'item1\nitem2\nitem10')
+  assert.equal(formatText('a\nb', { lineEnding: 'crlf' }), 'a\r\nb')
+  assert.equal(convertCase('hello world-foo_bar', 'camel'), 'helloWorldFooBar')
+  assert.equal(convertCase('XMLHttpRequest id', 'snake'), 'xml_http_request_id')
+  assert.equal(convertCase('user id', 'constant'), 'USER_ID')
+  assert.equal(convertCase('user id', 'kebab'), 'user-id')
+  assert.equal(convertCase('user id', 'pascal'), 'UserId')
+  assert.equal(convertCase('hELLO wORLD', 'title'), 'Hello World')
+  assert.equal(getTextStats('héllo world\nx').bytes, 14)
+})
+
+// ---------- SQL ----------
+
+test('sql minify keeps strings, quoted identifiers and hints; drops comments', () => {
+  const sql = `SELECT a, -- comment ; with keyword\n  'it''s -- not a comment' AS "x  y" /* drop */ /*+ INDEX(t i) */\nFROM  t\nWHERE x IN ( 1 , 2 );`
+  assert.equal(
+    minifySql(sql),
+    `SELECT a,'it''s -- not a comment' AS "x  y" /*+ INDEX(t i) */ FROM t WHERE x IN (1,2);`,
+  )
+  assert.equal(minifySql('select $$ a  b $$, [col  name] from #tmp', { language: 'transactsql' }), 'select $$ a  b $$,[col  name] from #tmp')
+  assert.equal(minifySql("select 'a\\'b'  ,  1 # note\nfrom t", { language: 'mysql' }), "select 'a\\'b',1 from t")
+})
+
+test('sql formatter formats multiple dialects', async () => {
+  const formatter = await loadSqlFormatter()
+  const output = formatSqlWith(formatter, 'select a,b from t where x=1 and y=2', { language: 'postgresql' })
+  assert.equal(output, 'SELECT\n  a,\n  b\nFROM\n  t\nWHERE\n  x = 1\n  AND y = 2')
+  assert.equal(
+    formatSqlWith(formatter, 'select top 5 * from [dbo].[t]', { language: 'transactsql', indent: '4' }),
+    'SELECT\n    TOP 5 *\nFROM\n    [dbo].[t]',
+  )
+})
+
+// ---------- JSON -> table ----------
+
+const API_RESPONSE = parseJson(`{
+  "meta": { "page": 1 },
+  "data": [
+    { "id": 1, "user": { "name": "A", "tags": ["x", "y"] }, "amount": -5, "note": "=SUM(A1)" },
+    { "id": 99999999999999999999, "user": { "name": "B, \\"Jr\\"" }, "extra": true, "empty": {} }
+  ]
+}`).ast
+
+test('row sources prefer arrays of objects nested in API responses', () => {
+  const sources = findRowSources(API_RESPONSE)
+  assert.equal(sources[0].path, '$.data')
+  assert.equal(sources.at(-1).path, '$ (single row)')
+})
+
+test('nested objects flatten into dotted columns with configurable arrays', () => {
+  const source = findRowSources(API_RESPONSE)[0].node
+  const joined = jsonToTable(source, { nested: 'flatten', arrays: 'join' })
+  assert.deepEqual(joined.columns, ['id', 'user.name', 'user.tags', 'amount', 'note', 'extra', 'empty'])
+  assert.equal(joined.rows[0][2].value, 'x, y')
+  assert.equal(joined.rows[1][6].value, '{}')
+
+  const expanded = jsonToTable(source, { nested: 'flatten', arrays: 'columns' })
+  assert.ok(expanded.columns.includes('user.tags.0') && expanded.columns.includes('user.tags.1'))
+
+  const asJson = jsonToTable(source, { nested: 'json', arrays: 'json' })
+  assert.equal(asJson.rows[0][1].value, '{"name":"A","tags":["x","y"]}')
+  assert.deepEqual(jsonToTable(parseJson('[1,"a",null]').ast).columns, ['value'])
+})
+
+test('csv quoting, delimiters and formula-injection protection', () => {
+  const table = jsonToTable(findRowSources(API_RESPONSE)[0].node, { arrays: 'join' })
+  const csv = tableToCsv(table)
+  assert.equal(
+    csv,
+    [
+      'id,user.name,user.tags,amount,note,extra,empty',
+      `1,A,"x, y",-5,'=SUM(A1),,`,
+      `99999999999999999999,"B, ""Jr""",,,,true,{}`,
+    ].join('\r\n'),
+  )
+  assert.ok(tableToCsv(table, { protectFormulas: false }).includes(',=SUM(A1),'))
+  assert.ok(tableToCsv(table, { delimiter: ';', includeHeader: false }).startsWith('1;A;x, y;-5'))
+})
+
+test('xlsx output is a valid zip with typed, escaped cells', async () => {
+  const table = jsonToTable(findRowSources(API_RESPONSE)[0].node, { arrays: 'join' })
+  const { bytes, truncatedCells } = await tableToXlsx(table, { sheetName: 'API: data/2026' })
+  assert.equal(truncatedCells, 0)
+  const files = readZip(bytes)
+
+  assert.deepEqual([...files.keys()].sort(), [
+    '[Content_Types].xml',
+    '_rels/.rels',
+    'xl/_rels/workbook.xml.rels',
+    'xl/styles.xml',
+    'xl/workbook.xml',
+    'xl/worksheets/sheet1.xml',
+  ])
+  assert.match(files.get('xl/workbook.xml'), /<sheet name="API {2}data 2026"/)
+
+  const sheet = files.get('xl/worksheets/sheet1.xml')
+  assert.match(sheet, /<c r="A2"><v>1<\/v><\/c>/, 'safe numbers are numeric cells')
+  assert.match(sheet, /<c r="D2"><v>-5<\/v><\/c>/)
+  assert.match(sheet, /<c r="A3" t="inlineStr"><is><t xml:space="preserve">99999999999999999999<\/t>/, 'long IDs stay text')
+  assert.match(sheet, /B, &quot;Jr&quot;/)
+  assert.match(sheet, /<pane ySplit="1"/)
+  assert.match(sheet, /<autoFilter ref="A1:G3"\/>/)
+})
+
+test('xlsx helpers: column letters, sheet names, xml sanitising, limits', async () => {
+  assert.deepEqual([0, 25, 26, 701, 16383].map(columnLetter), ['A', 'Z', 'AA', 'ZZ', 'XFD'])
+  assert.equal(sanitizeSheetName("'Q1/Q2: [draft]?'"), 'Q1 Q2   draft')
+  assert.equal(sanitizeSheetName(''), 'Data')
+  assert.equal(sanitizeXmlText('a\u0000b\u0008c\td\uD800e😀'), 'abc\tde😀')
+
+  const huge = { columns: ['a'], rows: { length: 1_048_576 } }
+  await assert.rejects(() => tableToXlsx(huge), /at most 1,048,576 rows/)
+
+  const longCell = { columns: ['a'], rows: [[{ type: 'string', value: 'x'.repeat(40_000) }]] }
+  assert.equal((await tableToXlsx(longCell)).truncatedCells, 1)
+})
+
+test('zip writer works without compression too', async () => {
+  const data = new TextEncoder().encode('hello hello hello hello')
+  const files = readZip(await createZip([{ name: 'a.txt', data }], { compress: false }))
+  assert.equal(files.get('a.txt'), 'hello hello hello hello')
+})
+
+test('download names are sanitised', () => {
+  assert.equal(toSafeFileBaseName('../../etc/passwd.csv'), 'etc-passwd')
+  assert.equal(toSafeFileBaseName('Q1 report: final.xlsx'), 'Q1-report-final')
+  assert.equal(toSafeFileBaseName('   '), 'download')
+})
+
+// ---------- privacy guard ----------
+
+test('tools never persist or transmit user input', () => {
+  const toolsDir = path.join(projectRoot, 'src/features/tools')
+  const forbidden = [
+    /from ['"]firebase/,
+    /['"]\.\.\/\.\.\/firebase['"]/,
+    /localStorage/,
+    /sessionStorage/,
+    /indexedDB/,
+    /\bfetch\(/,
+    /XMLHttpRequest\(/,
+    /sendBeacon/,
+    /WebSocket\(/,
+  ]
+
+  for (const file of fs.readdirSync(toolsDir)) {
+    // Comments may *mention* storage APIs (to say they are not used).
+    const source = fs
+      .readFileSync(path.join(toolsDir, file), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/^\s*\/\/.*$/gm, '')
+    for (const pattern of forbidden) {
+      assert.doesNotMatch(source, pattern, `${file} must not use ${pattern}`)
+    }
+  }
+})
