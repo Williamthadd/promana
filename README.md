@@ -19,6 +19,7 @@ Instead of navigating directories or digging through browser bookmarks, ProMana 
 
 ### 📝 Notes, Docs & Images Workspace
 * **Code Snippets**: Save reusable boilerplate, SQL scripts, shell commands, and configs with language labels.
+* **MD File Notes → PDF**: Write Markdown in an **MD File** note, then open the card's **⋮** menu (which also holds Edit and Delete for every note) and choose **View PDF** (opens in a new tab of the same browser) or **Download PDF**. Long notes are supported; hundreds of pages render in a couple of seconds. The export is a structured, text-selectable document with a title block, an automatic table of contents (4+ headings), styled headings, nested and task lists, tables, code blocks, blockquotes, and clickable `http(s)`/`mailto` links. It is generated entirely in the browser, works offline in the installed PWA, and never fetches remote images.
 * **Document Shelf**: Store and preview PDF, DOCX, XLSX, CSV, PNG, JPG, JPEG, GIF, and WebP files.
 * **Optical QR Image Transfer**: Send a cached image to an Android phone through animated QR frames containing the actual bytes—no network, companion server, or cloud relay.
 * **Clipboard Capture**: Paste screenshots directly into the upload area with `Ctrl+V` or `Cmd+V`.

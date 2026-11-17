@@ -4,6 +4,7 @@ import { Eye, EyeOff, LoaderCircle, Tags, X } from "lucide-react"
 import {
   NOTE_TYPE_OPTIONS,
   NOTE_VISIBILITY_OPTIONS,
+  isMarkdownNoteType,
   normalizeNoteType,
   normalizeNoteVisibility,
 } from "../constants/noteOptions"
@@ -36,6 +37,10 @@ function getNotePlaceholder(type) {
 
   if (type === "config") {
     return "app:\n  name: ProMana\n  environment: production"
+  }
+
+  if (type === "markdown") {
+    return "# Release notes\n\n## Highlights\n- **Faster** project analysis\n- [x] Offline mode\n- [ ] Drive sync\n\n| Area | Status |\n|------|--------|\n| Notes | Done |\n\n```bash\nnpm run build\n```"
   }
 
   return "Paste your snippet, text note, config block, or reference here..."
@@ -81,8 +86,8 @@ function NoteModalForm({ note, onClose, onSubmit, isSaving }) {
               {isEditing ? "Edit note card" : "Add a new note card"}
             </h2>
             <p className="mt-2 text-sm leading-relaxed font-medium text-slate-600 dark:text-slate-300">
-              Save code snippets, SQL queries, config blocks, and plain text notes
-              in one clean workspace.
+              Save code snippets, SQL queries, config blocks, Markdown files,
+              and plain text notes in one clean workspace.
             </p>
           </div>
 
@@ -210,6 +215,14 @@ function NoteModalForm({ note, onClose, onSubmit, isSaving }) {
                 rows={16}
                 className="min-h-[clamp(18rem,50vh,34rem)] w-full resize-y rounded-3xl border border-white/40 bg-white/80 px-5 py-5 font-mono text-sm leading-relaxed text-slate-950 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 dark:border-white/10 dark:bg-slate-950/80 dark:text-white dark:placeholder:text-slate-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
               />
+              {isMarkdownNoteType(draft.type) ? (
+                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                  Write Markdown here. Once saved, open the <strong>⋮</strong>{" "}
+                  menu on the note card and choose <strong>View PDF</strong> or{" "}
+                  <strong>Download PDF</strong> to get a formatted document
+                  with headings, lists, tables, and code blocks.
+                </p>
+              ) : null}
             </label>
           </div>
 

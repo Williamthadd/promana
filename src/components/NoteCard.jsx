@@ -1,13 +1,16 @@
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import {
   Bookmark,
   Check,
   Copy,
+  Download,
   Eye,
   EyeOff,
+  FileText,
   LoaderCircle,
   Maximize2,
+  MoreVertical,
   PencilLine,
   Trash2,
   X,
@@ -18,10 +21,168 @@ import {
   NOTE_TYPE_PANEL_CLASSES,
   NOTE_TYPE_TEXT_COLOR_CLASSES,
   getNoteTypeLabel,
+  isMarkdownNoteType,
   normalizeNoteType,
   normalizeNoteVisibility,
 } from "../constants/noteOptions"
 import { formatRelativeTime } from "../utils/formatters"
+import {
+  PdfPopupBlockedError,
+  downloadNotePdf,
+  openNotePdfPreview,
+} from "../utils/notePdfExport"
+
+const MENU_ITEM_TONE_CLASSES = {
+  default:
+    "text-slate-700 hover:bg-slate-100 focus-visible:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 dark:focus-visible:bg-slate-800",
+  pdf: "text-fuchsia-700 hover:bg-fuchsia-50 focus-visible:bg-fuchsia-50 dark:text-fuchsia-200 dark:hover:bg-fuchsia-500/10 dark:focus-visible:bg-fuchsia-500/10",
+  danger:
+    "text-red-600 hover:bg-red-50 focus-visible:bg-red-50 dark:text-red-300 dark:hover:bg-red-500/10 dark:focus-visible:bg-red-500/10",
+}
+
+// Overflow ("⋮") menu holding the less frequent note actions: edit, delete
+// and, for MD File notes, the PDF export actions.
+function NoteActionsMenu({
+  items,
+  isBusy = false,
+  label = "More note actions",
+  triggerClassName,
+  onOpenChange,
+}) {
+  const [isOpen, setIsOpen] = useState(false)
+  const containerRef = useRef(null)
+  const triggerRef = useRef(null)
+  const menuRef = useRef(null)
+
+  const setOpen = useCallback(
+    (nextValue) => {
+      setIsOpen(nextValue)
+      onOpenChange?.(nextValue)
+    },
+    [onOpenChange],
+  )
+
+  useEffect(() => {
+    if (!isOpen) {
+      return undefined
+    }
+
+    function handlePointerDown(event) {
+      if (!containerRef.current?.contains(event.target)) {
+        setOpen(false)
+      }
+    }
+
+    function handleKeyDown(event) {
+      if (event.key === "Escape") {
+        // Close only the menu, not an enclosing dialog.
+        event.stopPropagation()
+        setOpen(false)
+        triggerRef.current?.focus()
+      }
+    }
+
+    document.addEventListener("mousedown", handlePointerDown)
+    document.addEventListener("touchstart", handlePointerDown)
+    window.addEventListener("keydown", handleKeyDown, true)
+    menuRef.current
+      ?.querySelector('[role="menuitem"]:not([disabled])')
+      ?.focus()
+
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown)
+      document.removeEventListener("touchstart", handlePointerDown)
+      window.removeEventListener("keydown", handleKeyDown, true)
+    }
+  }, [isOpen, setOpen])
+
+  function handleMenuKeyDown(event) {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
+      return
+    }
+
+    event.preventDefault()
+    const enabledItems = Array.from(
+      menuRef.current?.querySelectorAll('[role="menuitem"]:not([disabled])') ?? [],
+    )
+
+    if (!enabledItems.length) {
+      return
+    }
+
+    const currentIndex = enabledItems.indexOf(document.activeElement)
+    const step = event.key === "ArrowDown" ? 1 : -1
+    const nextIndex =
+      (currentIndex + step + enabledItems.length) % enabledItems.length
+    enabledItems[nextIndex].focus()
+  }
+
+  return (
+    <div className="relative" ref={containerRef}>
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={() => setOpen(!isOpen)}
+        className={triggerClassName}
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={isOpen}
+        title={isBusy ? "Preparing PDF…" : label}
+      >
+        {isBusy ? (
+          <LoaderCircle className="h-4.5 w-4.5 animate-spin" />
+        ) : (
+          <MoreVertical className="h-4.5 w-4.5" />
+        )}
+      </button>
+
+      {isOpen ? (
+        <div
+          ref={menuRef}
+          role="menu"
+          aria-label={label}
+          onKeyDown={handleMenuKeyDown}
+          className="absolute right-0 top-12 z-30 w-56 max-w-[calc(100vw-2rem)] rounded-2xl border border-gray-100 bg-white p-1.5 shadow-xl dark:border-slate-800 dark:bg-slate-950"
+        >
+          {items.map((item, index) => {
+            const Icon = item.icon
+            const showDivider = item.dividerBefore && index > 0
+
+            return (
+              <div key={item.key}>
+                {showDivider ? (
+                  <div className="my-1 h-px bg-slate-100 dark:bg-slate-800" />
+                ) : null}
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={item.disabled}
+                  onClick={() => {
+                    setOpen(false)
+                    item.onSelect()
+                  }}
+                  className={`flex w-full items-start gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium outline-none transition disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent ${
+                    MENU_ITEM_TONE_CLASSES[item.tone ?? "default"]
+                  }`}
+                >
+                  <Icon className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span className="min-w-0">
+                    <span className="block">{item.label}</span>
+                    {item.hint ? (
+                      <span className="mt-0.5 block text-xs font-normal text-slate-400 dark:text-slate-500">
+                        {item.hint}
+                      </span>
+                    ) : null}
+                  </span>
+                </button>
+              </div>
+            )
+          })}
+        </div>
+      ) : null}
+    </div>
+  )
+}
 
 const TAG_COLOR_CLASSES = [
   "bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-200",
@@ -96,6 +257,8 @@ function ExpandedNoteView({
   onCopy,
   onToggleContent,
   onSaveContent,
+  pdfMenuItems = [],
+  isPdfBusy = false,
 }) {
   const [isEditing, setIsEditing] = useState(false)
   const [editDraft, setEditDraft] = useState("")
@@ -264,6 +427,14 @@ function ExpandedNoteView({
                   <Copy className="h-4 w-4" />
                   <span className="hidden sm:inline">Copy</span>
                 </button>
+                {pdfMenuItems.length ? (
+                  <NoteActionsMenu
+                    items={pdfMenuItems}
+                    isBusy={isPdfBusy}
+                    label="PDF actions"
+                    triggerClassName="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:border-fuchsia-300 hover:bg-fuchsia-50 hover:text-fuchsia-700 aria-expanded:border-fuchsia-300 aria-expanded:bg-fuchsia-50 aria-expanded:text-fuchsia-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-fuchsia-500/40 dark:hover:bg-fuchsia-500/10 dark:hover:text-fuchsia-200"
+                  />
+                ) : null}
               </>
             )}
             <button
@@ -379,6 +550,9 @@ export default function NoteCard({
     NOTE_TYPE_TEXT_COLOR_CLASSES[normalizedType] ??
     NOTE_TYPE_TEXT_COLOR_CLASSES.text
   const isTextLike = normalizedType === "text" || normalizedType === "reference"
+  const isMarkdown = isMarkdownNoteType(normalizedType)
+  const [pdfBusyAction, setPdfBusyAction] = useState(null)
+  const [isMenuOpen, setIsMenuOpen] = useState(false)
   const lineCount = useMemo(
     () => String(note.content ?? "").split(/\r\n|\r|\n/).length,
     [note.content],
@@ -432,9 +606,130 @@ export default function NoteCard({
     }
   }
 
+  function canExportPdf() {
+    if (pdfBusyAction) {
+      return false
+    }
+
+    if (isLocked) {
+      handleLockedAction()
+      return false
+    }
+
+    if (!isContentVisible) {
+      addToast("Reveal the note before exporting it as a PDF.", "info")
+      return false
+    }
+
+    if (!String(note.content ?? "").trim()) {
+      addToast("Add some Markdown content before exporting a PDF.", "info")
+      return false
+    }
+
+    return true
+  }
+
+  async function handleViewPdf() {
+    if (!canExportPdf()) {
+      return
+    }
+
+    setPdfBusyAction("view")
+
+    try {
+      // Opens the tab synchronously inside this click so it is not blocked.
+      await openNotePdfPreview(note)
+    } catch (error) {
+      addToast(
+        error instanceof PdfPopupBlockedError
+          ? "Your browser blocked the PDF window. Allow pop-ups for ProMana, or use Download PDF."
+          : "Unable to generate the PDF right now.",
+        "error",
+      )
+    } finally {
+      setPdfBusyAction(null)
+    }
+  }
+
+  async function handleDownloadPdf() {
+    if (!canExportPdf()) {
+      return
+    }
+
+    setPdfBusyAction("download")
+
+    try {
+      const fileName = await downloadNotePdf(note)
+      addToast(`Downloaded ${fileName}.`, "success")
+    } catch {
+      addToast("Unable to generate the PDF right now.", "error")
+    } finally {
+      setPdfBusyAction(null)
+    }
+  }
+
+  function requestDelete() {
+    if (isLocked) {
+      handleLockedAction()
+      return
+    }
+    if (!isContentVisible) {
+      addToast("Reveal the note content before deleting it.", "info")
+      return
+    }
+    setIsConfirmOpen(true)
+  }
+
+  const contentUnavailableHint = isLocked
+    ? "Locked on this device"
+    : !isContentVisible
+      ? "Reveal the note first"
+      : null
+  const pdfMenuItems = isMarkdown
+    ? [
+        {
+          key: "view-pdf",
+          label: "View PDF",
+          hint: contentUnavailableHint ?? "Opens in a new tab",
+          icon: FileText,
+          tone: "pdf",
+          disabled: Boolean(contentUnavailableHint || pdfBusyAction),
+          onSelect: () => void handleViewPdf(),
+        },
+        {
+          key: "download-pdf",
+          label: "Download PDF",
+          hint: contentUnavailableHint,
+          icon: Download,
+          tone: "pdf",
+          disabled: Boolean(contentUnavailableHint || pdfBusyAction),
+          onSelect: () => void handleDownloadPdf(),
+        },
+      ]
+    : []
+  const cardMenuItems = [
+    ...pdfMenuItems,
+    {
+      key: "edit",
+      label: "Edit note",
+      icon: PencilLine,
+      dividerBefore: pdfMenuItems.length > 0,
+      onSelect: () => onEdit?.(note),
+    },
+    {
+      key: "delete",
+      label: "Delete note",
+      hint: contentUnavailableHint,
+      icon: Trash2,
+      tone: "danger",
+      disabled: Boolean(contentUnavailableHint),
+      onSelect: requestDelete,
+    },
+  ]
+
   return (
     <>
-      <article className="flex h-full min-w-0 flex-col gap-5 rounded-3xl p-6 transition-all duration-300 glass-panel-light dark:glass-panel-dark shadow-md hover:shadow-xl hover:-translate-y-1 hover:scale-[1.015] border border-white/50 dark:border-white/10 hover:border-blue-500/30 dark:hover:border-blue-400/30">
+      <article className={`${isMenuOpen ? "relative z-20 " : ""}flex h-full min-w-0 flex-col gap-5 rounded-3xl p-6 transition-all duration-300 glass-panel-light dark:glass-panel-dark shadow-md hover:shadow-xl hover:-translate-y-1 hover:scale-[1.015] border border-white/50 dark:border-white/10 hover:border-blue-500/30 dark:hover:border-blue-400/30`}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex min-w-0 flex-wrap gap-2">
             <span
@@ -503,51 +798,13 @@ export default function NoteCard({
             >
               <Copy className="h-4.5 w-4.5" />
             </button>
-            <button
-              type="button"
-              onClick={() => onEdit?.(note)}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-gray-200 text-slate-500 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-600 dark:border-slate-700 dark:text-slate-300 dark:hover:border-blue-500/40 dark:hover:bg-blue-500/10 dark:hover:text-blue-200"
-              aria-label="Edit note"
-            >
-              <PencilLine className="h-4.5 w-4.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (isLocked) {
-                  handleLockedAction()
-                  return
-                }
-                if (!isContentVisible) {
-                  addToast(
-                    "Reveal the note content before deleting it.",
-                    "info",
-                  )
-                  return
-                }
-                setIsConfirmOpen(true)
-              }}
-              className={`inline-flex h-10 w-10 items-center justify-center rounded-full border transition ${
-                !isContentVisible
-                  ? "cursor-not-allowed border-gray-200 text-slate-300 dark:border-slate-800 dark:text-slate-600"
-                  : "border-gray-200 text-slate-500 hover:border-red-200 hover:bg-red-50 hover:text-red-600 dark:border-slate-700 dark:text-slate-300 dark:hover:border-red-500/40 dark:hover:bg-red-500/10 dark:hover:text-red-200"
-              }`}
-              aria-label={
-                isContentVisible
-                  ? "Delete note"
-                  : "Delete note (reveal the note content first)"
-              }
-              aria-disabled={!isContentVisible || undefined}
-              title={
-                isContentVisible
-                  ? "Delete note"
-                  : isLocked
-                    ? "This hidden note is locked on this device."
-                    : "Reveal the note content before deleting it."
-              }
-            >
-              <Trash2 className="h-4.5 w-4.5" />
-            </button>
+            <NoteActionsMenu
+              items={cardMenuItems}
+              isBusy={Boolean(pdfBusyAction)}
+              label="More note actions"
+              onOpenChange={setIsMenuOpen}
+              triggerClassName="inline-flex h-10 w-10 items-center justify-center rounded-full border border-gray-200 text-slate-500 transition hover:border-gray-300 hover:bg-gray-50 hover:text-slate-700 aria-expanded:border-blue-200 aria-expanded:bg-blue-50 aria-expanded:text-blue-600 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white dark:aria-expanded:border-blue-500/40 dark:aria-expanded:bg-blue-500/10 dark:aria-expanded:text-blue-200"
+            />
           </div>
         </div>
 
@@ -623,6 +880,8 @@ export default function NoteCard({
           onSaveContent={
             onSaveContent ? (content) => onSaveContent(note, content) : undefined
           }
+          pdfMenuItems={pdfMenuItems}
+          isPdfBusy={Boolean(pdfBusyAction)}
         />
       ) : null}
 

@@ -75,7 +75,7 @@ service cloud.firestore {
 
     function isAllowedNoteType(value) {
       return value == 'snippet' || value == 'query' || value == 'config'
-        || value == 'text' || value == 'reference';
+        || value == 'text' || value == 'reference' || value == 'markdown';
     }
 
     function isAllowedNoteVisibility(value) {

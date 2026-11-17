@@ -74,3 +74,11 @@ test('note content is uncapped', () => {
   assert.ok(!block.slice(0, 1200).includes('200000'), 'note content cap removed')
   assert.ok(block.includes("size() > 0"), 'note content still requires non-empty string on create')
 })
+
+test('note types match the client allowlist, including MD File notes', () => {
+  const block = rules.slice(rules.indexOf('function isAllowedNoteType'))
+  const body = block.slice(0, block.indexOf('}'))
+  for (const type of ['snippet', 'query', 'config', 'text', 'reference', 'markdown']) {
+    assert.ok(body.includes(`'${type}'`), `missing note type ${type}`)
+  }
+})
