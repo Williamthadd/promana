@@ -123,7 +123,6 @@ function DocumentUploadForm({
   return (
     <div
       className="calendar-modal-backdrop fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/45 px-3 py-3 backdrop-blur-md sm:items-center sm:px-4 sm:py-6"
-      onClick={isUploading ? undefined : onClose}
       onPaste={handlePaste}
     >
       <div

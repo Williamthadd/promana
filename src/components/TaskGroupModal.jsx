@@ -190,7 +190,6 @@ function TaskGroupModalForm({ taskGroup, onClose, onSubmit, isSaving }) {
   return (
     <div
       className="calendar-modal-backdrop fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/40 px-3 py-3 backdrop-blur-md sm:items-center sm:px-4 sm:py-6"
-      onClick={isSaving ? undefined : onClose}
     >
       <div
         className={`calendar-modal-panel relative flex w-full flex-col overflow-hidden rounded-3xl border border-white/40 dark:border-white/10 glass-panel-light dark:glass-panel-dark p-5 shadow-2xl sm:p-7 ${

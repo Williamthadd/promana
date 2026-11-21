@@ -326,7 +326,7 @@ function ExpandedNoteView({
   return createPortal(
     <div
       className="calendar-modal-backdrop fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/60 p-2 backdrop-blur-md sm:p-4"
-      onClick={onClose}
+      onClick={isEditing ? undefined : onClose}
     >
       <section
         className="calendar-modal-panel flex h-[calc(100dvh-1rem)] w-full max-w-[90rem] flex-col overflow-hidden rounded-3xl border border-white/50 bg-white/95 shadow-2xl dark:border-white/10 dark:bg-slate-950/95 sm:h-[calc(100dvh-2rem)]"
