@@ -9,7 +9,7 @@
     "build": "vite build",
     "lint": "eslint .",
     "security:dependencies": "node scripts/check-dependency-denylist.mjs",
-    "test": "npm run security:dependencies && npm run test:optical-transfer && npm run test:pwa && npm run test:offline-mode && npm run test:ai-auth-offline && npm run test:notes-search && npm run test:workspace-display && npm run test:security && npm run test:firestore-rules && npm run test:auth-hardening && npm run test:note-encryption && npm run test:markdown-pdf && npm run test:tools",
+    "test": "npm run security:dependencies && npm run test:optical-transfer && npm run test:pwa && npm run test:offline-mode && npm run test:ai-auth-offline && npm run test:notes-search && npm run test:workspace-display && npm run test:security && npm run test:firestore-rules && npm run test:auth-hardening && npm run test:note-encryption && npm run test:markdown-pdf && npm run test:tools && npm run test:dependency-security",
     "test:auth-hardening": "node --test --test-isolation=none tests/auth-hardening.test.js",
     "test:note-encryption": "node --test --test-isolation=none tests/note-encryption.test.js",
     "test:ai-auth-offline": "node --test --test-isolation=none tests/ai-auth-offline.test.js",
@@ -22,7 +22,8 @@
     "test:pwa": "node --test --test-isolation=none tests/pwa-app-shell.test.js",
     "preview": "vite preview",
     "test:markdown-pdf": "node --test --test-isolation=none tests/markdown-pdf.test.js",
-    "test:tools": "node --test --test-isolation=none tests/tools-workspace.test.js"
+    "test:tools": "node --test --test-isolation=none tests/tools-workspace.test.js",
+    "test:dependency-security": "node --test --test-isolation=none tests/dependency-security.test.js"
   },
   "dependencies": {
     "@google/genai": "^2.27.0",
@@ -33,7 +34,7 @@
     "lucide-react": "^0.577.0",
     "marked": "18.1.2",
     "motion": "^12.42.2",
-    "pdfmake": "0.3.13",
+    "pdfmake": "0.3.14",
     "qrcode.react": "4.2.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
@@ -51,6 +52,10 @@
     "eslint-plugin-react-refresh": "^0.5.2",
     "globals": "^17.4.0",
     "tailwindcss": "^4.2.2",
-    "vite": "^8.3.2"
+    "vite": "^8.3.8"
+  },
+  "overrides": {
+    "re2js": "2.8.8",
+    "source-map-js": "1.2.2"
   }
 }

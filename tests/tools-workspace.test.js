@@ -353,3 +353,104 @@ test('tools never persist or transmit user input', () => {
     }
   }
 })
+
+// ---------- XLSX <-> CSV ----------
+
+test('csv parser handles quotes, embedded newlines, CRLF and BOM', async () => {
+  const { parseCsv, detectDelimiter } = await import('../src/features/tools/csvTools.js')
+  const text = '\uFEFFa,b,c\r\n1,"x, ""y""","multi\nline"\r\n2,,last\n'
+  assert.deepEqual(parseCsv(text).rows, [
+    ['a', 'b', 'c'],
+    ['1', 'x, "y"', 'multi\nline'],
+    ['2', '', 'last'],
+  ])
+  assert.equal(parseCsv('a,"open').unterminatedQuote, true)
+  assert.equal(detectDelimiter('a;b;c\n1;2,5;3\n4;5;6'), ';')
+  assert.equal(detectDelimiter('a\tb\n1\t2'), '\t')
+  assert.equal(detectDelimiter('a,b\n1,2'), ',')
+})
+
+test('csv number detection never mangles IDs, zip codes or formatted values', async () => {
+  const { csvRowsToTable, looksLikeExcelNumber } = await import('../src/features/tools/csvTools.js')
+  for (const value of ['12', '-4.5', '0', '1e3', '0.25']) assert.equal(looksLikeExcelNumber(value), true, value)
+  for (const value of ['007', '1,234', '12345678901234567890', '+5', '1.', '.5', 'NaN', '']) {
+    assert.equal(looksLikeExcelNumber(value), false, value)
+  }
+  const table = csvRowsToTable([['id', 'zip', ''], ['1', '00501'], ['2', '97201', 'x', 'extra']])
+  // Rows wider than the header gain generated columns instead of losing data.
+  assert.deepEqual(table.columns, ['id', 'zip', 'Column 3', 'Column 4'])
+  assert.deepEqual(table.rows[0], [{ type: 'number', raw: '1' }, { type: 'string', value: '00501' }, null, null])
+  assert.equal(table.rows[1][3].value, 'extra')
+  assert.equal(csvRowsToTable([['a'], ['b']], { hasHeader: false }).rows.length, 2)
+})
+
+test('csv -> xlsx -> csv round-trips values through the workbook reader', async () => {
+  const { parseCsv, csvRowsToTable } = await import('../src/features/tools/csvTools.js')
+  const { readXlsx, sheetToTable } = await import('../src/features/tools/xlsxReader.js')
+  const csv = 'id,name,zip,amount\n1,"Torvalds, Linus",00501,-42.5\n12345678901234567890,=cmd|x,02134,0.1'
+  const table = csvRowsToTable(parseCsv(csv).rows)
+  const { bytes } = await tableToXlsx(table, { sheetName: 'Round trip' })
+  const [sheet] = await readXlsx(bytes)
+  assert.equal(sheet.name, 'Round trip')
+  assert.equal(
+    tableToCsv(sheetToTable(sheet), { includeHeader: false, lineEnding: '\n' }),
+    `id,name,zip,amount\n1,"Torvalds, Linus",00501,-42.5\n12345678901234567890,'=cmd|x,02134,0.1`,
+  )
+})
+
+function workbookFiles(sheetXml, { sharedStrings = '', styles = '', date1904 = false } = {}) {
+  const ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+  const encoder = new TextEncoder()
+  return [
+    ['xl/workbook.xml', `<?xml version="1.0"?><workbook ${ns}><workbookPr date1904="${date1904 ? 1 : 0}"/><sheets><sheet name="Data &amp; more" sheetId="1" r:id="rId1"/><sheet name="Chart" sheetId="2" r:id="rId9"/></sheets></workbook>`],
+    ['xl/_rels/workbook.xml.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId9" Target="/xl/chartsheets/sheet1.xml"/></Relationships>'],
+    ['xl/worksheets/sheet1.xml', `<worksheet ${ns}><sheetData>${sheetXml}</sheetData></worksheet>`],
+    ['xl/chartsheets/sheet1.xml', '<chartsheet/>'],
+    ...(sharedStrings ? [['xl/sharedStrings.xml', `<sst ${ns}>${sharedStrings}</sst>`]] : []),
+    ...(styles ? [['xl/styles.xml', `<styleSheet ${ns}>${styles}</styleSheet>`]] : []),
+  ].map(([name, text]) => ({ name, data: encoder.encode(text) }))
+}
+
+test('xlsx reader: shared/rich strings, dates, booleans, errors, gaps', async () => {
+  const { readXlsx, sheetToTable, excelSerialToIso } = await import('../src/features/tools/xlsxReader.js')
+  const styles = '<numFmts count="1"><numFmt numFmtId="164" formatCode="yyyy\\-mm\\-dd hh:mm"/></numFmts><cellXfs count="4"><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="164"/><xf numFmtId="20"/></cellXfs>'
+  const sharedStrings = '<si><t>plain &amp; &lt;escaped&gt;</t></si><si><r><t>rich </t></r><r><t>text</t></r><rPh><t>PHONETIC</t></rPh></si>'
+  const sheet = [
+    '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="C1" t="s"><v>1</v></c></row>',
+    '<row r="3"><c r="A3" s="1"><v>46082</v></c><c r="B3" s="2"><v>46082.5</v></c><c r="C3" s="3"><v>0.75</v></c></row>',
+    '<row r="4"><c r="A4" t="b"><v>1</v></c><c r="B4" t="e"><v>#DIV/0!</v></c><c r="C4" t="inlineStr"><is><t>inline</t></is></c><c r="D4" t="str"><f>A1</f><v>formula result</v></c><c r="E4"><v>0.30000000000000004</v></c></row>',
+  ].join('')
+  const sheets = await readXlsx(await createZip(workbookFiles(sheet, { sharedStrings, styles })))
+
+  assert.deepEqual(sheets.map((entry) => entry.name), ['Data & more'], 'chart sheets are skipped')
+  assert.equal(
+    tableToCsv(sheetToTable(sheets[0], { skipBlankRows: false }), { includeHeader: false, lineEnding: '\n' }),
+    [
+      'plain & <escaped>,,rich text,,',
+      ',,,,',
+      '2026-03-01,2026-03-01 12:00:00,18:00:00,,',
+      'TRUE,#DIV/0!,inline,formula result,0.3',
+    ].join('\n'),
+  )
+  assert.equal(sheetToTable(sheets[0]).rows.length, 3, 'blank rows skipped by default')
+  assert.equal(excelSerialToIso(60, 'date'), '1900-02-29')
+  assert.equal(excelSerialToIso(61, 'date'), '1900-03-01')
+  assert.equal(excelSerialToIso(0, 'date', true), '1904-01-01')
+
+  const raw = await readXlsx(await createZip(workbookFiles('<row r="1"><c r="A1" s="1"><v>46082</v></c></row>', { styles })), { datesAsIso: false })
+  assert.equal(raw[0].rows[0][0].text, '46082')
+})
+
+test('xlsx reader rejects DOCTYPEs, legacy .xls and non-zip input', async () => {
+  const { readXlsx, SpreadsheetReadError } = await import('../src/features/tools/xlsxReader.js')
+  const doctype = workbookFiles('<row r="1"><c r="A1"><v>1</v></c></row>')
+  doctype[2].data = new TextEncoder().encode('<!DOCTYPE x [<!ENTITY a "aaaa">]><worksheet><sheetData/></worksheet>')
+  const doctypeZip = await createZipSync(doctype)
+  await assert.rejects(() => readXlsx(doctypeZip), (error) => error instanceof SpreadsheetReadError && /DOCTYPE/.test(error.message))
+  await assert.rejects(() => readXlsx(new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0, 0, 0, 0])), /legacy \.xls/)
+  await assert.rejects(() => readXlsx(new TextEncoder().encode('id,name\n1,a')), /not an \.xlsx/)
+
+  function createZipSync(files) {
+    return createZip(files, { compress: false })
+  }
+})

@@ -1,3 +1,6 @@
+// MD5 is used only because Gravatar's URL scheme requires an MD5 hash of the
+// normalized email. It is not used for passwords, tokens, signatures, or any
+// security-sensitive integrity check; do not reuse it for those.
 import md5 from 'blueimp-md5'
 
 function normalizeEmail(email) {

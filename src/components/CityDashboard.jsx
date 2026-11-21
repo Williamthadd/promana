@@ -56,7 +56,7 @@ const WORKSPACE_DETAILS = {
   tools: {
     label: 'Tools',
     buildingName: 'Tool Workshop',
-    description: 'Format JSON and SQL, compare JSON, and export JSON to XLSX/CSV.',
+    description: 'Format JSON and SQL, compare JSON, and convert JSON, XLSX, and CSV.',
     icon: Wrench,
     accent: '#E8833A',
   },

@@ -1,4 +1,5 @@
 import {
+  ArrowLeftRight,
   Braces,
   Database,
   FileSpreadsheet,
@@ -11,6 +12,7 @@ import JsonFormatterTool from './JsonFormatterTool'
 import JsonToTableTool from './JsonToTableTool'
 import SqlFormatterTool from './SqlFormatterTool'
 import TextFormatterTool from './TextFormatterTool'
+import XlsxCsvTool from './XlsxCsvTool'
 import { claimToolsMemory, useToolMemory } from './toolsMemory'
 
 const TOOLS = [
@@ -19,6 +21,7 @@ const TOOLS = [
   { id: 'text', label: 'Text Formatter', icon: WrapText, Component: TextFormatterTool },
   { id: 'sql', label: 'SQL Formatter', icon: Database, Component: SqlFormatterTool },
   { id: 'json-table', label: 'JSON → XLSX / CSV', icon: FileSpreadsheet, Component: JsonToTableTool },
+  { id: 'xlsx-csv', label: 'XLSX ⇄ CSV', icon: ArrowLeftRight, Component: XlsxCsvTool },
 ]
 
 export default function ToolsWorkspace({ userId, addToast }) {

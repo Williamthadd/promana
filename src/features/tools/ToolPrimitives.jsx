@@ -224,7 +224,14 @@ export function WarningList({ warnings }) {
 }
 
 /** Reads a local file into the tool. The file never leaves the browser. */
-export function FileOpenButton({ accept, onLoad, onError, label = 'Open file' }) {
+export function FileOpenButton({
+  accept,
+  onLoad,
+  onError,
+  label = 'Open file',
+  readAs = 'text',
+  variant = 'ghost',
+}) {
   const inputRef = useRef(null)
 
   async function handleChange(event) {
@@ -239,7 +246,7 @@ export function FileOpenButton({ accept, onLoad, onError, label = 'Open file' })
     }
 
     try {
-      onLoad(await file.text(), file)
+      onLoad(readAs === 'arrayBuffer' ? new Uint8Array(await file.arrayBuffer()) : await file.text(), file)
     } catch {
       onError?.('Unable to read that file.')
     }
@@ -247,7 +254,7 @@ export function FileOpenButton({ accept, onLoad, onError, label = 'Open file' })
 
   return (
     <>
-      <ToolButton icon={FolderOpen} variant="ghost" onClick={() => inputRef.current?.click()}>
+      <ToolButton icon={FolderOpen} variant={variant} onClick={() => inputRef.current?.click()}>
         {label}
       </ToolButton>
       <input
