@@ -17,6 +17,7 @@ import {
   ToolCard,
   ToolHeader,
 } from './ToolPrimitives'
+import { FULL_VIEW_PANE_HEIGHT, FULL_VIEW_TABLE_MAX_HEIGHT, useToolView } from './toolView'
 import {
   diffJson,
   isPathWithin,
@@ -123,6 +124,8 @@ function findLineIndex(view, path) {
 }
 
 function SideView({ title, view, focusedPath, paneRef }) {
+  const { isFullView } = useToolView()
+
   if (!view) return null
 
   if (view.tooLarge) {
@@ -142,7 +145,7 @@ function SideView({ title, view, focusedPath, paneRef }) {
       <span className="text-xs font-bold uppercase tracking-[0.16em] text-slate-600 dark:text-slate-300">{title}</span>
       <div
         ref={paneRef}
-        className="relative h-[26rem] overflow-auto rounded-2xl border border-slate-200 bg-white/90 py-2 font-mono text-[12.5px] leading-6 text-slate-800 dark:border-slate-700 dark:bg-slate-950/80 dark:text-slate-200"
+        className={`relative ${isFullView ? FULL_VIEW_PANE_HEIGHT : 'h-[26rem]'} overflow-auto rounded-2xl border border-slate-200 bg-white/90 py-2 font-mono text-[12.5px] leading-6 text-slate-800 dark:border-slate-700 dark:bg-slate-950/80 dark:text-slate-200`}
       >
         {view.lines.map((line, index) => {
           const isFocused = focusedPath && isPathWithin(line.path, focusedPath)
@@ -171,7 +174,8 @@ export default function JsonCompareTool({ addToast }) {
   const [left, setLeft] = useToolMemory('json-compare:left', '')
   const [right, setRight] = useToolMemory('json-compare:right', '')
   const [lenient, setLenient] = useToolMemory('json-compare:lenient', false)
-  const [filter, setFilter] = useState('all')
+  const [filter, setFilter] = useToolMemory('json-compare:filter', 'all')
+  const { isFullView } = useToolView()
   const [focusedPath, setFocusedPath] = useState(null)
   const leftPaneRef = useRef(null)
   const rightPaneRef = useRef(null)
@@ -370,7 +374,7 @@ export default function JsonCompareTool({ addToast }) {
               ) : null}
             </div>
 
-            <div className="max-h-80 overflow-auto rounded-2xl border border-slate-200 dark:border-slate-700">
+            <div className={`${isFullView ? FULL_VIEW_TABLE_MAX_HEIGHT : 'max-h-80'} overflow-auto rounded-2xl border border-slate-200 dark:border-slate-700`}>
               <table className="w-full min-w-[40rem] border-collapse text-left text-xs">
                 <thead className="sticky top-0 z-10 bg-slate-100 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500 dark:bg-slate-900 dark:text-slate-400">
                   <tr>

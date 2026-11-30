@@ -1,5 +1,6 @@
 import { forwardRef, useRef } from 'react'
-import { CircleCheck, FolderOpen, TriangleAlert } from 'lucide-react'
+import { CircleCheck, FolderOpen, Maximize2, Minimize2, TriangleAlert } from 'lucide-react'
+import { FULL_VIEW_PANE_HEIGHT, useToolView } from './toolView'
 
 const MAX_TOOL_FILE_BYTES = 25 * 1024 * 1024
 
@@ -32,12 +33,36 @@ export function ToolButton({
 }
 
 export function ToolCard({ children, className = '' }) {
+  const { isFullView } = useToolView()
+
+  if (isFullView) {
+    return <section className={`min-w-0 ${className}`}>{children}</section>
+  }
+
   return (
     <section
       className={`rounded-3xl border border-white/50 p-4 shadow-md glass-panel-light dark:border-white/10 dark:glass-panel-dark sm:p-5 ${className}`}
     >
       {children}
     </section>
+  )
+}
+
+function FullViewToggle() {
+  const { isFullView, openFullView, closeFullView } = useToolView()
+  const onToggle = isFullView ? closeFullView : openFullView
+
+  if (!onToggle) return null
+
+  return (
+    <ToolButton
+      icon={isFullView ? Minimize2 : Maximize2}
+      onClick={onToggle}
+      title={isFullView ? 'Exit full view (Esc)' : 'Open this tool in full view'}
+      className="hover:border-cyan-300 hover:bg-cyan-50 hover:text-cyan-700 dark:hover:border-cyan-500/40 dark:hover:bg-cyan-500/10 dark:hover:text-cyan-200"
+    >
+      {isFullView ? 'Exit full view' : 'Full view'}
+    </ToolButton>
   )
 }
 
@@ -59,7 +84,10 @@ export function ToolHeader({ icon, title, description, children }) {
           </p>
         </div>
       </div>
-      {children ? <div className="flex flex-wrap gap-2">{children}</div> : null}
+      <div className="flex flex-wrap gap-2">
+        {children}
+        <FullViewToggle />
+      </div>
     </div>
   )
 }
@@ -128,6 +156,8 @@ export const CodeArea = forwardRef(function CodeArea(
   { label, meta, value, onChange, readOnly = false, placeholder, wrap = false, heightClass = 'h-[26rem]', actions, tone = 'default' },
   ref,
 ) {
+  const { isFullView } = useToolView()
+  const paneHeightClass = isFullView ? FULL_VIEW_PANE_HEIGHT : heightClass
   const toneClass =
     tone === 'error'
       ? 'border-red-300 focus-within:border-red-400 dark:border-red-500/40'
@@ -157,7 +187,7 @@ export const CodeArea = forwardRef(function CodeArea(
         autoCorrect="off"
         autoComplete="off"
         wrap={wrap ? 'soft' : 'off'}
-        className={`${heightClass} w-full min-w-0 resize-y rounded-2xl border bg-white/90 p-4 font-mono text-[13px] leading-relaxed text-slate-900 outline-none transition placeholder:text-slate-400 focus:ring-4 focus:ring-blue-500/10 dark:bg-slate-950/80 dark:text-slate-100 dark:placeholder:text-slate-600 dark:focus:ring-blue-400/20 ${toneClass} ${
+        className={`${paneHeightClass} w-full min-w-0 resize-y rounded-2xl border bg-white/90 p-4 font-mono text-[13px] leading-relaxed text-slate-900 outline-none transition placeholder:text-slate-400 focus:ring-4 focus:ring-blue-500/10 dark:bg-slate-950/80 dark:text-slate-100 dark:placeholder:text-slate-600 dark:focus:ring-blue-400/20 ${toneClass} ${
           readOnly ? 'bg-slate-50/90 dark:bg-slate-950/60' : ''
         }`}
       />

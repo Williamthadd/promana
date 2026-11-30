@@ -20,6 +20,7 @@ import {
   ToolCard,
   ToolHeader,
 } from './ToolPrimitives'
+import { FULL_VIEW_TABLE_MAX_HEIGHT, useToolView } from './toolView'
 import { csvRowsToTable, detectDelimiter, parseCsv } from './csvTools'
 import { EXCEL_MAX_COLUMNS, EXCEL_MAX_ROWS, cellToText, tableToCsv, tableToXlsx } from './tabularExport'
 import { formatBytes, useToolActions } from './toolHelpers'
@@ -49,13 +50,15 @@ const SAMPLE_CSV = `id,name,email,signup_date,zip,balance
 12345678901234567890,"Quote ""test""",,2026-06-01,00501,7`
 
 function PreviewTable({ table, headerRow }) {
+  const { isFullView } = useToolView()
+
   if (!table?.rows.length) return null
   const columns = table.columns.slice(0, PREVIEW_COLUMNS)
 
   return (
     <div className="mt-4 grid gap-2">
       <span className="text-xs font-bold uppercase tracking-[0.16em] text-slate-600 dark:text-slate-300">Preview</span>
-      <div className="max-h-96 overflow-auto rounded-2xl border border-slate-200 dark:border-slate-700">
+      <div className={`${isFullView ? FULL_VIEW_TABLE_MAX_HEIGHT : 'max-h-96'} overflow-auto rounded-2xl border border-slate-200 dark:border-slate-700`}>
         <table className="min-w-full border-collapse text-left text-xs">
           {headerRow ? (
             <thead className="sticky top-0 z-10 bg-slate-100 dark:bg-slate-900">
@@ -106,7 +109,7 @@ function XlsxToCsvPanel({ addToast }) {
   const [protectFormulas, setProtectFormulas] = useToolMemory('xlsx-csv:formulas', true)
   const [skipBlankRows, setSkipBlankRows] = useToolMemory('xlsx-csv:skip-blank', true)
   const [isReading, setIsReading] = useState(false)
-  const [error, setError] = useState(null)
+  const [error, setError] = useToolMemory('xlsx-csv:error', null)
   const { copyText } = useToolActions(addToast)
 
   const sheet = workbook?.sheets[Number(sheetIndex)] ?? workbook?.sheets[0] ?? null

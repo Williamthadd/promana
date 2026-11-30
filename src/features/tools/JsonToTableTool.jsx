@@ -18,6 +18,7 @@ import {
   ToolCard,
   ToolHeader,
 } from './ToolPrimitives'
+import { FULL_VIEW_TABLE_MAX_HEIGHT, useToolView } from './toolView'
 import { parseJsonInput } from './jsonTools'
 import {
   EXCEL_MAX_COLUMNS,
@@ -69,6 +70,7 @@ export default function JsonToTableTool({ addToast }) {
   const [input, setInput] = useToolMemory('json-table:input', '')
   const [lenient, setLenient] = useToolMemory('json-table:lenient', false)
   const [sourcePath, setSourcePath] = useToolMemory('json-table:source', '')
+  const { isFullView } = useToolView()
   const [nested, setNested] = useToolMemory('json-table:nested', 'flatten')
   const [arrays, setArrays] = useToolMemory('json-table:arrays', 'join')
   const [delimiter, setDelimiter] = useToolMemory('json-table:delimiter', ',')
@@ -270,7 +272,7 @@ export default function JsonToTableTool({ addToast }) {
           <span className="text-xs font-bold uppercase tracking-[0.16em] text-slate-600 dark:text-slate-300">
             Preview
           </span>
-          <div className="max-h-96 overflow-auto rounded-2xl border border-slate-200 dark:border-slate-700">
+          <div className={`${isFullView ? FULL_VIEW_TABLE_MAX_HEIGHT : 'max-h-96'} overflow-auto rounded-2xl border border-slate-200 dark:border-slate-700`}>
             <table className="min-w-full border-collapse text-left text-xs">
               <thead className="sticky top-0 z-10 bg-slate-100 dark:bg-slate-900">
                 <tr>
