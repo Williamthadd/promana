@@ -153,11 +153,11 @@ export function OptionToggle({ label, checked, onChange, title }) {
 }
 
 export const CodeArea = forwardRef(function CodeArea(
-  { label, meta, value, onChange, readOnly = false, placeholder, wrap = false, heightClass = 'h-[26rem]', actions, tone = 'default' },
+  { label, meta, value, onChange, readOnly = false, placeholder, wrap = false, heightClass = 'h-[26rem]', growInFullView = true, actions, tone = 'default' },
   ref,
 ) {
   const { isFullView } = useToolView()
-  const paneHeightClass = isFullView ? FULL_VIEW_PANE_HEIGHT : heightClass
+  const paneHeightClass = isFullView && growInFullView ? FULL_VIEW_PANE_HEIGHT : heightClass
   const toneClass =
     tone === 'error'
       ? 'border-red-300 focus-within:border-red-400 dark:border-red-500/40'
@@ -244,7 +244,8 @@ export function WarningList({ warnings }) {
       <ul className="grid gap-1">
         {warnings.slice(0, 5).map((warning) => (
           <li key={`${warning.line}:${warning.column}:${warning.message}`}>
-            Line {warning.line}, column {warning.column}: {warning.message}
+            {warning.line !== undefined ? `Line ${warning.line}, column ${warning.column}: ` : null}
+            {warning.message}
           </li>
         ))}
         {warnings.length > 5 ? <li>…and {warnings.length - 5} more.</li> : null}

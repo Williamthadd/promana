@@ -6,6 +6,7 @@ import {
   Database,
   FileSpreadsheet,
   GitCompareArrows,
+  KeyRound,
   ShieldCheck,
   WrapText,
   X,
@@ -13,6 +14,7 @@ import {
 import JsonCompareTool from './JsonCompareTool'
 import JsonFormatterTool from './JsonFormatterTool'
 import JsonToTableTool from './JsonToTableTool'
+import JwtDecoderTool from './JwtDecoderTool'
 import SqlFormatterTool from './SqlFormatterTool'
 import TextFormatterTool from './TextFormatterTool'
 import XlsxCsvTool from './XlsxCsvTool'
@@ -26,6 +28,7 @@ const TOOLS = [
   { id: 'sql', label: 'SQL Formatter', icon: Database, Component: SqlFormatterTool },
   { id: 'json-table', label: 'JSON → XLSX / CSV', icon: FileSpreadsheet, Component: JsonToTableTool },
   { id: 'xlsx-csv', label: 'XLSX ⇄ CSV', icon: ArrowLeftRight, Component: XlsxCsvTool },
+  { id: 'jwt', label: 'JWT Decoder', icon: KeyRound, Component: JwtDecoderTool },
 ]
 
 function ToolTabs({ activeToolId, onSelect, className = '' }) {

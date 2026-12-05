@@ -454,3 +454,124 @@ test('xlsx reader rejects DOCTYPEs, legacy .xls and non-zip input', async () => 
     return createZip(files, { compress: false })
   }
 })
+
+// ---------- JWT decoder ----------
+
+test('jwt decoder: prefixes, colored parts, big numbers, warnings and errors', async () => {
+  const { decodeJwt, extractToken, JwtError } = await import('../src/features/tools/jwtTools.js')
+  const b64u = (text) => Buffer.from(text).toString('base64url')
+  const token = `${b64u('{"alg":"HS256","typ":"JWT"}')}.${b64u('{"sub":"1","id":12345678901234567890,"exp":1}')}.c2ln`
+
+  assert.equal(extractToken(`Authorization: Bearer ${token.slice(0, 10)}\n${token.slice(10)}`), token)
+  assert.equal(extractToken(`"${token}"`), token)
+
+  const decoded = decodeJwt(`Bearer ${token}`)
+  assert.equal(decoded.kind, 'jws')
+  assert.equal(decoded.parts.length, 3)
+  assert.equal(decoded.header.value.alg, 'HS256')
+  assert.match(decoded.payload.pretty, /"id": 12345678901234567890/)
+  assert.deepEqual(decoded.warnings, [])
+
+  const unsigned = decodeJwt(`${b64u('{"alg":"none"}')}.${b64u('{"a":1}')}.`)
+  assert.match(unsigned.warnings.join(' '), /Unsecured token/)
+
+  const textPayload = decodeJwt(`${b64u('{"alg":"HS256"}')}.${b64u('hello')}.c2ln`)
+  assert.equal(textPayload.payload.isJson, false)
+  assert.equal(textPayload.payload.pretty, 'hello')
+
+  const jwe = decodeJwt(`${b64u('{"alg":"RSA-OAEP","enc":"A256GCM"}')}.a.b.c.d`)
+  assert.equal(jwe.kind, 'jwe')
+  assert.match(jwe.warnings[0], /encrypted/)
+
+  assert.throws(() => decodeJwt('not-a-token'), JwtError)
+  assert.throws(() => decodeJwt('a.b'), /three dot-separated parts/)
+  assert.throws(() => decodeJwt(`${b64u('[1]')}.${b64u('{}')}.x`), /must be a JSON object/)
+  assert.throws(() => decodeJwt(`${b64u('{"alg"')}.${b64u('{}')}.x`), /header is not valid JSON/)
+  assert.throws(() => decodeJwt(`${b64u('{"alg":"HS256"}')}.ab$c.x`), /"\$", which is not valid base64url/)
+})
+
+test('jwt claims: expiry status, relative times and millisecond detection', async () => {
+  const { getTokenTimeStatus, describeTimestamp, formatRelative } = await import('../src/features/tools/jwtTools.js')
+  const now = 1_800_000_000
+
+  assert.equal(getTokenTimeStatus({ exp: now + 3600, iat: now - 60 }, now).state, 'valid')
+  assert.equal(getTokenTimeStatus({ exp: now + 3600, iat: now - 60 }, now).lifetime, 3660)
+  assert.equal(getTokenTimeStatus({ exp: now }, now).state, 'expired')
+  assert.equal(getTokenTimeStatus({ exp: now + 10, nbf: now + 5 }, now).state, 'not-yet-valid')
+  assert.equal(getTokenTimeStatus({ sub: 'x' }, now).state, 'no-expiry')
+  assert.equal(getTokenTimeStatus({ exp: '123' }, now).state, 'unknown')
+
+  assert.equal(formatRelative(3 * 3600 + 5 * 60), 'in 3h 5m')
+  assert.equal(formatRelative(-2 * 86_400), '2d 0h ago')
+  assert.equal(describeTimestamp(0, now).iso, '1970-01-01T00:00:00Z')
+  assert.match(describeTimestamp(now * 1000, now).note, /milliseconds/)
+  assert.equal(describeTimestamp('soon', now).valid, false)
+})
+
+test('jwt verification: HMAC, RSA, RSA-PSS, ECDSA, EdDSA, certificates and JWKS', async () => {
+  const crypto = await import('node:crypto')
+  const { decodeJwt, verifyJwt, parsePublicKeyInput, looksLikePublicKey } = await import('../src/features/tools/jwtTools.js')
+  const b64u = (bytes) => Buffer.from(bytes).toString('base64url')
+
+  function sign(alg, key, kid = 'k1') {
+    const input = `${b64u(JSON.stringify({ alg, typ: 'JWT', kid }))}.${b64u('{"sub":"42"}')}`
+    const hash = `sha${alg.slice(2)}`
+    let signature
+    if (alg.startsWith('HS')) signature = crypto.createHmac(hash, key).update(input).digest()
+    else if (alg.startsWith('RS')) signature = crypto.sign(hash, Buffer.from(input), key)
+    else if (alg.startsWith('PS')) signature = crypto.sign(hash, Buffer.from(input), { key, padding: crypto.constants.RSA_PKCS1_PSS_PADDING, saltLength: Number(alg.slice(2)) / 8 })
+    else if (alg.startsWith('ES')) signature = crypto.sign(hash, Buffer.from(input), { key, dsaEncoding: 'ieee-p1363' })
+    else signature = crypto.sign(null, Buffer.from(input), key)
+    return `${input}.${b64u(signature)}`
+  }
+  const verify = (token, key, options) => verifyJwt(decodeJwt(token), { key, ...options })
+
+  // HMAC, including a base64-encoded secret.
+  assert.equal((await verify(sign('HS256', 'secret'), 'secret')).status, 'valid')
+  assert.equal((await verify(sign('HS512', 'secret'), 'Secret')).status, 'invalid')
+  assert.equal((await verify(sign('HS384', Buffer.from([1, 2, 255])), 'AQL/', { secretEncoding: 'base64' })).status, 'valid')
+
+  const rsa = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 })
+  const spki = rsa.publicKey.export({ type: 'spki', format: 'pem' })
+  const pkcs1 = rsa.publicKey.export({ type: 'pkcs1', format: 'pem' })
+  const jwks = JSON.stringify({ keys: [{ kty: 'oct', kid: 'other', k: 'AA' }, { ...rsa.publicKey.export({ format: 'jwk' }), kid: 'k1', use: 'sig' }] })
+  for (const alg of ['RS256', 'RS384', 'PS256', 'PS512']) {
+    const token = sign(alg, rsa.privateKey)
+    for (const key of [spki, pkcs1, jwks]) assert.equal((await verify(token, key)).status, 'valid', `${alg} with ${key.slice(0, 20)}`)
+  }
+  const tampered = sign('RS256', rsa.privateKey).replace('.eyJzdWIiOiI0MiJ9.', `.${b64u('{"sub":"43"}')}.`)
+  assert.equal((await verify(tampered, spki)).status, 'invalid')
+  assert.match((await verify(sign('RS256', rsa.privateKey, 'missing'), jwks)).message, /No key in this JWKS/)
+  assert.match((await verify(sign('RS256', rsa.privateKey), rsa.privateKey.export({ type: 'pkcs8', format: 'pem' }))).message, /private key/)
+
+  for (const [alg, namedCurve] of [['ES256', 'P-256'], ['ES384', 'P-384'], ['ES512', 'P-521']]) {
+    const pair = crypto.generateKeyPairSync('ec', { namedCurve })
+    assert.equal((await verify(sign(alg, pair.privateKey), pair.publicKey.export({ type: 'spki', format: 'pem' }))).status, 'valid', alg)
+  }
+
+  const ed = crypto.generateKeyPairSync('ed25519')
+  assert.equal((await verify(sign('EdDSA', ed.privateKey), ed.publicKey.export({ type: 'spki', format: 'pem' }))).status, 'valid')
+
+  // X.509 certificate: the SPKI is extracted with the built-in DER reader.
+  // Only the certificate is committed (no private key), so compare the
+  // extracted key with Node's own parsing of the same certificate.
+  const certificatePem = fs.readFileSync(path.join(projectRoot, 'tests/fixtures/jwt-test-cert.pem'), 'utf8')
+  const certificate = new crypto.X509Certificate(certificatePem)
+  const parsed = parsePublicKeyInput(certificatePem)
+  assert.equal(parsed.format, 'spki')
+  assert.deepEqual(Buffer.from(parsed.data), certificate.publicKey.export({ type: 'spki', format: 'der' }))
+
+  assert.equal((await verify(`${b64u('{"alg":"none"}')}.${b64u('{}')}.`, 'x')).status, 'invalid')
+  assert.equal(looksLikePublicKey(spki), true)
+  assert.equal(looksLikePublicKey('secret'), false)
+})
+
+test('jwt sample token in the UI verifies with its documented secret', async () => {
+  const { decodeJwt, verifyJwt } = await import('../src/features/tools/jwtTools.js')
+  const source = fs.readFileSync(path.join(projectRoot, 'src/features/tools/JwtDecoderTool.jsx'), 'utf8')
+  const token = source.match(/const SAMPLE_TOKEN =\s*'([^']+)'/)[1]
+  const secret = source.match(/const SAMPLE_SECRET = '([^']+)'/)[1]
+  const decoded = decodeJwt(token)
+  assert.equal(decoded.header.value.alg, 'HS256')
+  assert.equal((await verifyJwt(decoded, { key: secret })).status, 'valid')
+})
