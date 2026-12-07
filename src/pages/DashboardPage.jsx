@@ -1866,7 +1866,7 @@ export default function DashboardPage() {
                 </h1>
                 <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-300 font-medium">
                   JSON and SQL formatters, a JSON diff, a text clean-up kit, JSON to
-                  XLSX/CSV export, XLSX ⇄ CSV conversion, and a JWT decoder. Everything runs locally and nothing is saved.
+                  XLSX/CSV export, XLSX ⇄ CSV conversion, a JWT decoder, and a password generator. Everything runs locally and nothing is saved.
                 </p>
               </div>
 
@@ -1875,7 +1875,7 @@ export default function DashboardPage() {
                   <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-blue-700 dark:text-blue-200">
                     Tools
                   </p>
-                  <p className="mt-2 text-2xl font-black text-slate-900 dark:text-white">7</p>
+                  <p className="mt-2 text-2xl font-black text-slate-900 dark:text-white">8</p>
                 </div>
                 <div className="rounded-2xl border border-white/50 dark:border-white/5 glass-panel-light dark:glass-panel-dark px-4 py-3 shadow-sm">
                   <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-slate-500 dark:text-slate-400">

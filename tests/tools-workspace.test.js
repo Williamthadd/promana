@@ -575,3 +575,106 @@ test('jwt sample token in the UI verifies with its documented secret', async () 
   assert.equal(decoded.header.value.alg, 'HS256')
   assert.equal((await verifyJwt(decoded, { key: secret })).status, 'valid')
 })
+
+// ---------- Password generator ----------
+
+test('password generator: unbiased sampling and exact entropy', async () => {
+  const { randomIndex, countPasswords, log2BigInt, buildCharacterGroups } = await import('../src/features/tools/passwordTools.js')
+
+  // Values at or above the largest multiple of max are rejected, not folded.
+  const queue = [2 ** 32 - 1, 2 ** 32 - 2, 7]
+  const fake = (array) => {
+    array[0] = queue.shift()
+    return array
+  }
+  assert.equal(randomIndex(10, fake), 7)
+  assert.equal(queue.length, 0)
+  assert.equal(randomIndex(1), 0)
+
+  // Every index is reachable and roughly uniform with the real CSPRNG.
+  const counts = new Array(7).fill(0)
+  for (let index = 0; index < 70_000; index += 1) counts[randomIndex(7)] += 1
+  for (const value of counts) assert.ok(value > 9_000 && value < 11_000, `count ${value}`)
+
+  // Inclusion-exclusion matches brute force for a small alphabet.
+  const groups = [{ chars: 'ab' }, { chars: '0' }]
+  let brute = 0
+  for (const a of 'ab0') for (const b of 'ab0') for (const c of 'ab0') {
+    const text = a + b + c
+    if (/[ab]/.test(text) && text.includes('0')) brute += 1
+  }
+  assert.equal(countPasswords(groups, 3, true), BigInt(brute))
+  assert.equal(countPasswords(groups, 3, false), 27n)
+  assert.equal(countPasswords([{ chars: 'a' }, { chars: 'b' }, { chars: 'c' }], 2, true), 0n)
+
+  assert.equal(log2BigInt(1024n), 10)
+  assert.ok(Math.abs(log2BigInt(94n ** 20n) - 20 * Math.log2(94)) < 1e-9)
+
+  // Custom symbols that repeat letters, and exclusions, are not double-counted.
+  const resolved = buildCharacterGroups({ lower: true, symbols: true, symbolChars: 'a!!?', exclude: '?', excludeAmbiguous: true })
+  assert.equal(resolved.pool, 'abcdefghijkmnpqrstuvwxyz!')
+})
+
+test('password generator: options, required types and validation', async () => {
+  const { generatePassword, getPasswordStats, PasswordOptionsError, DEFAULT_PASSWORD_OPTIONS } = await import('../src/features/tools/passwordTools.js')
+
+  for (let round = 0; round < 200; round += 1) {
+    const password = generatePassword({ ...DEFAULT_PASSWORD_OPTIONS, length: 8 })
+    assert.equal(password.length, 8)
+    assert.match(password, /[A-Z]/)
+    assert.match(password, /[a-z]/)
+    assert.match(password, /\d/)
+    assert.match(password, /[^A-Za-z0-9]/)
+  }
+
+  const digitsOnly = generatePassword({ length: 64, digits: true, excludeAmbiguous: true, requireEach: true })
+  assert.match(digitsOnly, /^[2-9]{64}$/)
+
+  const custom = generatePassword({ length: 40, symbols: true, symbolChars: '#_ #', requireEach: false })
+  assert.match(custom, /^[#_]{40}$/)
+
+  const stats = getPasswordStats({ ...DEFAULT_PASSWORD_OPTIONS, length: 20, requireEach: false })
+  assert.equal(stats.poolSize, 26 + 26 + 10 + 27)
+  assert.ok(Math.abs(stats.bits - 20 * Math.log2(89)) < 1e-9)
+  assert.ok(getPasswordStats({ ...DEFAULT_PASSWORD_OPTIONS, length: 20 }).bits < stats.bits)
+
+  assert.throws(() => generatePassword({ ...DEFAULT_PASSWORD_OPTIONS, length: 3 }), PasswordOptionsError)
+  assert.throws(() => generatePassword({ length: 12 }), /at least one character type/)
+  assert.throws(() => generatePassword({ length: 12, digits: true, exclude: '0123456789' }), /at least one character type/)
+  assert.equal(generatePassword({ length: 4, upper: true, lower: true, digits: true, symbols: true, symbolChars: '!', requireEach: true }).length, 4)
+})
+
+test('passphrase generator: word list, separators, numbers and entropy', async () => {
+  const { EFF_LARGE_WORDLIST } = await import('../src/features/tools/effWordlist.js')
+  const { generatePassphrase, getPassphraseStats, describeStrength, formatCrackTime } = await import('../src/features/tools/passwordTools.js')
+
+  assert.equal(EFF_LARGE_WORDLIST.length, 7776)
+  assert.equal(new Set(EFF_LARGE_WORDLIST).size, 7776)
+  assert.equal(EFF_LARGE_WORDLIST[0], 'abacus')
+
+  const words = new Set(EFF_LARGE_WORDLIST)
+  const plain = generatePassphrase({ wordCount: 5, separator: ' ', capitalize: false, includeNumber: false }, EFF_LARGE_WORDLIST)
+  const parts = plain.split(' ')
+  assert.equal(parts.length, 5)
+  for (const part of parts) assert.ok(words.has(part), part)
+
+  const fancy = generatePassphrase({ wordCount: 4, separator: '.', capitalize: true, includeNumber: true }, EFF_LARGE_WORDLIST)
+  assert.equal(fancy.split('.').length, 4)
+  assert.equal((fancy.match(/\d/g) ?? []).length, 1)
+  for (const part of fancy.split('.')) assert.match(part, /^[A-Z]/)
+
+  const digitSeparated = generatePassphrase({ wordCount: 3, separator: 'digit', capitalize: false, includeNumber: false }, EFF_LARGE_WORDLIST)
+  assert.match(digitSeparated, /^[a-z-]+\d[a-z-]+\d[a-z-]+$/)
+
+  const stats = getPassphraseStats({ wordCount: 6, separator: '-', includeNumber: false }, EFF_LARGE_WORDLIST)
+  assert.ok(Math.abs(stats.bits - 6 * Math.log2(7776)) < 1e-9)
+  assert.throws(() => generatePassphrase({ wordCount: 2 }, EFF_LARGE_WORDLIST), /3 to 20 words/)
+
+  assert.equal(describeStrength(20).label, 'Very weak')
+  assert.equal(describeStrength(77.5).label, 'Strong')
+  assert.equal(describeStrength(128).label, 'Very strong')
+  assert.equal(formatCrackTime(0.2), 'instantly')
+  assert.equal(formatCrackTime(7200), '2 hours')
+  assert.equal(formatCrackTime(31_557_600 * 5e9), '5 billion years')
+  assert.equal(formatCrackTime(Infinity), 'longer than the age of the universe')
+})

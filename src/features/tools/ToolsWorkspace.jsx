@@ -7,6 +7,7 @@ import {
   FileSpreadsheet,
   GitCompareArrows,
   KeyRound,
+  LockKeyhole,
   ShieldCheck,
   WrapText,
   X,
@@ -15,6 +16,7 @@ import JsonCompareTool from './JsonCompareTool'
 import JsonFormatterTool from './JsonFormatterTool'
 import JsonToTableTool from './JsonToTableTool'
 import JwtDecoderTool from './JwtDecoderTool'
+import PasswordGeneratorTool from './PasswordGeneratorTool'
 import SqlFormatterTool from './SqlFormatterTool'
 import TextFormatterTool from './TextFormatterTool'
 import XlsxCsvTool from './XlsxCsvTool'
@@ -29,6 +31,7 @@ const TOOLS = [
   { id: 'json-table', label: 'JSON → XLSX / CSV', icon: FileSpreadsheet, Component: JsonToTableTool },
   { id: 'xlsx-csv', label: 'XLSX ⇄ CSV', icon: ArrowLeftRight, Component: XlsxCsvTool },
   { id: 'jwt', label: 'JWT Decoder', icon: KeyRound, Component: JwtDecoderTool },
+  { id: 'password', label: 'Password Generator', icon: LockKeyhole, Component: PasswordGeneratorTool },
 ]
 
 function ToolTabs({ activeToolId, onSelect, className = '' }) {
